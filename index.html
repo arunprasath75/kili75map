@@ -352,8 +352,8 @@ body.hide .chart{filter:blur(9px)}
 'use strict';
 /* ================= storage ================= */
 const KEY='fd_data_v1', SKEY='fd_sync_v1', UKEY='fd_ui_v1';
-const APP_VERSION='4.2.0';
-const COLS=['income','commitments','cash','goalFunds','mutualFunds','stocks','gold','silver','pf','receivables','receipts','property','accounts','goldLoans','goals','insurance','snapshots','txns','sources'];
+const APP_VERSION='4.3.0';
+const COLS=['income','commitments','cash','goalFunds','mutualFunds','stocks','gold','silver','pf','receivables','receipts','property','accounts','goldLoans','goals','insurance','snapshots','txns','sources','borrowings'];
 function blank(){const o={app:'finance-dashboard',schema:1,updatedAt:null,settings:{goldRate:0,silverRate:0,ratesUpdated:'',prepayFeePct:3.54},loan:null};COLS.forEach(k=>o[k]=[]);return o}
 function normalize(d){
   const o=Object.assign(blank(),d||{});
@@ -451,7 +451,8 @@ function calc(){
   const emi=L&&loanOut>0?num(L.emi):0;
   const cards=S.accounts.filter(a=>a.kind!=='od'), ods=S.accounts.filter(a=>a.kind==='od');
   const cardsOut=sum(cards,a=>num(a.outstanding)+cardUnbilled(a)), odOut=sum(ods,'outstanding'), goldLoanOut=sum(S.goldLoans,'outstanding');
-  const debt=loanOut+cardsOut+odOut+goldLoanOut;
+  const borrowedOut=sum(S.borrowings,b=>Math.max(0,num(b.amount)));
+  const debt=loanOut+cardsOut+odOut+goldLoanOut+borrowedOut;
   const income=sum(S.income,'amount');
   const goals=S.goals.map(g=>{const f=S.goalFunds.find(x=>x.id===g.fundId);const saved=f?num(f.current):num(g.saved);const rem=Math.max(0,num(g.target)-saved);
     return Object.assign({},g,{saved,remaining:rem,monthsLeft:num(g.monthly)>0?Math.ceil(rem/num(g.monthly)):null,done:num(g.target)?saved/num(g.target):0,fundName:f?f.fund:''})});
@@ -473,7 +474,7 @@ function calc(){
     {key:'silver',name:'Silver',v:silver,sub:nf2.format(sum(S.silver,'grams'))+' g'},
     {key:'cash',name:'Cash and bank',v:cash,sub:''}];
   return {gr,sr,gold,silver,cash,goalFunds,mfCur,mfInv,stCur,stInv,pf,recv,prop,assets,groups,
-    loanOut,loanRepaid,emisPaid,intPaid,fees,intSaved,nextEmi,ledger,emi,cardsOut,odOut,goldLoanOut,debt,
+    loanOut,loanRepaid,emisPaid,intPaid,fees,intSaved,nextEmi,ledger,emi,cardsOut,odOut,goldLoanOut,borrowedOut,debt,
     income,goals,goalMonthly,otherCommit,committed,left:income-committed,liquid,shortDebt,ef,lifeCover,
     eqInv:mfInv+stInv,eqCur:mfCur+stCur,goldPledgedG,goldG,net:assets-debt,netExLand:assets-prop-debt};
 }
@@ -495,6 +496,7 @@ function dues(c){
   const list=[];
   S.accounts.forEach(a=>{if(a.dueDate&&num(a.outstanding)>0)list.push({kind:'account',id:a.id,name:a.name,date:a.dueDate,amount:a.outstanding,what:a.kind==='od'?'Overdraft':'Card bill'})});
   S.goldLoans.forEach(g=>{if(g.dueDate&&num(g.outstanding)>0){const items=S.gold.filter(x=>x.pledgedTo===g.id).map(x=>x.item);list.push({kind:'goldloan',id:g.id,name:g.lender,date:g.dueDate,amount:g.outstanding,what:items.length?'frees '+items.join(' + '):'Gold loan'})}});
+  S.borrowings.forEach(b=>{if(b.dueDate&&num(b.amount)>0)list.push({kind:'borrow',id:b.id,name:'Pay back '+b.lender,date:b.dueDate,amount:bwNext(b),what:num(b.monthly)>0?compact(bwLeft(b))+' left':'Money borrowed'})});
   if(c.nextEmi)list.push({kind:'emi',id:'emi',name:'Loan EMI '+(c.emisPaid+1),date:c.nextEmi,amount:c.emi,what:(S.loan&&S.loan.name)||'Loan'});
   S.insurance.forEach(i=>{if(i.renewal)list.push({kind:'premium',id:i.id,name:i.policy,date:i.renewal,amount:i.premium,what:'Insurance premium'})});
   return list.map(x=>Object.assign(x,{d:days(x.date)})).sort((a,b)=>a.d-b.d);
@@ -620,6 +622,7 @@ function cardColors(name,kind){
   if(/sbi/.test(n))return ['#0F3E8C','#2D6BD6'];
   if(/kiwi/.test(n))return ['#147A4F','#2DBE7E'];
   if(/amazon/.test(n))return ['#1B2333','#3A4A66'];
+  if(kind==='borrow')return ['#4C1D95','#8B5CF6'];
   if(kind==='od'||/\bod\b|overdraft/.test(n))return ['#7A2E0E','#C2541A'];
   if(/tmb/.test(n))return ['#142D54','#2C5A9E'];
   if(kind==='goldloan'||/gold/.test(n))return ['#8A5A00','#D99A1E'];
@@ -632,6 +635,7 @@ function walletItems(c){
   const dd=x=>x?days(x):null;
   S.accounts.forEach(a=>{const unb=cardUnbilled(a),billed=num(a.outstanding)>0;out.push({kind:'account',id:a.id,name:a.name,type:a.kind==='od'?'Overdraft':'Credit card',amount:num(a.outstanding)+unb,due:billed?a.dueDate:(unb>0?a.billDate:''),dueLab:!billed&&unb>0?'Next bill':'',d:billed?dd(a.dueDate):null,col:cardColors(a.name,a.kind),foot:num(a.outstanding)>0?'Due '+fds(a.dueDate):'Clear'})});
   S.goldLoans.forEach(g=>{const it=S.gold.filter(x=>x.pledgedTo===g.id);out.push({kind:'goldloan',id:g.id,name:g.lender,type:'Gold loan',amount:num(g.outstanding),due:num(g.outstanding)>0?g.dueDate:'',d:num(g.outstanding)>0?dd(g.dueDate):null,col:cardColors(g.lender,'goldloan'),foot:num(g.outstanding)>0?'Due '+fds(g.dueDate)+(it.length?' · '+it.map(x=>x.item).join(' + '):''):'Closed'})});
+  S.borrowings.forEach(b=>{const left=bwLeft(b),on=left>0&&b.dueDate;out.push({kind:'borrow',id:b.id,name:b.lender,type:'Borrowed',amount:left,due:on?b.dueDate:'',d:on?dd(b.dueDate):null,col:cardColors(b.lender,'borrow'),foot:left>0?(on?'Pay '+money(bwNext(b))+' by '+fds(b.dueDate):'No date set'):'Paid back'})});
   if(S.loan)out.push({kind:'loan',id:'loan',name:S.loan.name||'Loan',type:num(S.loan.rate)+'%',amount:c.loanOut,due:c.nextEmi||'',d:c.nextEmi?dd(c.nextEmi):null,col:cardColors(S.loan.name,'loan'),foot:c.nextEmi?'EMI '+fds(c.nextEmi)+' · '+money(c.emi):'Cleared'});
   return out;
 }
@@ -799,6 +803,15 @@ function vDetail(){
        [...c.ledger].reverse().map(e=>rowH(null,esc(e.type==='EMI'?'EMI':'Extra payment'),fd(e.date)+' · balance <span class="amt">'+compact(e.outstanding)+'</span>','<span class="amt">'+money(e.paid)+'</span>',' data-act="edit" data-col="ledger" data-id="'+esc(e.id)+'"')).join('')+'</div></div>';
     h+='<div class="card"><div class="rows">'+rowH(null,'Interest paid so far',null,'<span class="amt">'+money(c.intPaid)+'</span>')+rowH(null,'Saved by prepaying',null,'<span class="pos amt">'+money(c.intSaved)+'</span>')+rowH(null,'Prepayment fees',null,'<span class="amt">'+money(c.fees)+'</span>')+rowH(null,'Interest still ahead',null,base?'<span class="amt">'+money(base.interest)+'</span>':'–')+'</div>'+
        '<div class="pills">'+(c.nextEmi?'<button class="pill green" data-act="pay" data-kind="emi" data-id="emi">'+IC.tick+' EMI paid</button>':'')+'<button class="pill" data-act="edit" data-col="loan" data-id="loan">Edit loan</button><button class="pill" data-act="fee">Prepay fee</button></div></div>';
+  } else if(w.kind==='borrow'){
+    const b=S.borrowings.find(x=>x.id===w.id), left=bwLeft(b), d=b.dueDate?days(b.dueDate):null, po=bwPayoff(b), H=bwTxns(b.id);
+    h+='<div class="card"><div class="rows">'+rowH(null,'Still to pay back',null,'<b class="amt">'+money(left)+'</b>')+
+       (num(b.monthly)>0?rowH(null,'Pay back each month',po?'all paid back by '+fds(po):null,'<span class="amt">'+money(b.monthly)+'</span>'):'')+
+       (b.dueDate&&left>0?rowH(null,'Next payment',dueWords(d),fd(b.dueDate)):'')+
+       (num(b.interest)>0?rowH(null,'Interest each month',null,'<span class="amt">'+money(b.interest)+'</span>'):'')+
+       (b.takenOn?rowH(null,'Borrowed on',null,fd(b.takenOn)):'')+(b.note?rowH(null,'Note',esc(b.note),null):'')+'</div>'+
+       '<div class="pills" style="margin-top:12px">'+(left>0?'<button class="pill blue" data-act="payBack" data-id="'+esc(b.id)+'">'+IC.tick+' Pay back</button>':'')+'<button class="pill" data-act="edit" data-col="borrowings" data-id="'+esc(b.id)+'">Edit</button></div></div>'+
+       '<div class="card"><div class="card-h"><h2>Payments</h2><span class="small muted">'+H.length+'</span></div>'+(H.length?H.map(txRow).join(''):'<div class="empty">No payments yet. Tap Pay back, or in Expenses swipe a payment to '+esc(b.lender)+' right and choose “Paying back money I borrowed”.</div>')+'</div>';
   } else if(w.kind==='account'){
     const a=S.accounts.find(x=>x.id===w.id), d=days(a.dueDate), zero=num(a.outstanding)<=0;
     const card=isCard(a), unb=cardUnbilled(a), recent=cardTxns(a).concat(S.txns.filter(t=>!card&&linkedAcct(t.src)===a)).filter((t,i,arr)=>arr.indexOf(t)===i).sort((x,y)=>x.date<y.date?1:-1).slice(0,8);
@@ -896,6 +909,7 @@ function delDue(kind,id){
   const before=JSON.stringify(S); let name='';
   if(kind==='account'){const i=S.accounts.findIndex(x=>x.id===id);if(i<0)return;name=S.accounts[i].name;S.accounts.splice(i,1)}
   else if(kind==='goldloan'){const i=S.goldLoans.findIndex(x=>x.id===id);if(i<0)return;name=S.goldLoans[i].lender;S.goldLoans.splice(i,1);S.gold.forEach(g=>{if(g.pledgedTo===id)g.pledgedTo=''})}
+  else if(kind==='borrow'){const i=S.borrowings.findIndex(x=>x.id===id);if(i<0)return;name='Money from '+S.borrowings[i].lender;S.txns.forEach(t=>{if(t.borrowId===id){delete t.borrowId;if(t.fx)delete t.fx.bw}});S.borrowings.splice(i,1)}
   else if(kind==='premium'){const i=S.insurance.findIndex(x=>x.id===id);if(i<0)return;name=S.insurance[i].policy;S.insurance.splice(i,1)}
   UNDO=before; save(); toast(name+' deleted','Undo',()=>{if(!UNDO)return;S=normalize(JSON.parse(UNDO));UNDO=null;save();toast('Restored')});
 }
@@ -909,6 +923,7 @@ function pay(kind,id){
   else if(kind==='emi'){const L=S.loan;if(!L||!c.nextEmi)return;const int=Math.round(c.loanOut*num(L.rate)/1200),prin=Math.min(c.loanOut,num(L.emi)-int);
     L.ledger.push({id:uid(),date:c.nextEmi,type:'EMI',paid:prin+int,principal:prin,interest:int,fee:0,interestSaved:0});msg='EMI '+(c.emisPaid+1)+' recorded · '+compact(c.loanOut-prin)+' left'}
   else if(kind==='goldloan'){const g=S.goldLoans.find(x=>x.id===id);if(!g)return;const fr=S.gold.filter(x=>x.pledgedTo===id);fr.forEach(x=>x.pledgedTo='');g.outstanding=0;g.closedOn=iso(today0());msg=g.lender+' closed'+(fr.length?' · '+fr.map(x=>x.item).join(' + ')+' back home':'')}
+  else if(kind==='borrow'){const b=S.borrowings.find(x=>x.id===id);if(!b||bwLeft(b)<=0)return;const v=bwNext(b);recordPayBack(b,v,'',iso(today0()));msg=payMsg(b,v)}
   else if(kind==='premium'){const i=S.insurance.find(x=>x.id===id);if(!i)return;const step=i.frequency==='Monthly'?1:i.frequency==='Quarterly'?3:i.frequency==='Half-yearly'?6:12;i.renewal=addMonths(i.renewal,step);msg='Premium paid · renews '+fd(i.renewal)}
   UNDO=before; save(); toast(msg,'Undo',()=>{if(!UNDO)return;S=normalize(JSON.parse(UNDO));UNDO=null;save();toast('Undone')});
 }
@@ -916,7 +931,7 @@ function pay(kind,id){
 /* ================= add menu & small sheets ================= */
 function openAddMenu(which){
   const L=which==='wealth'?[['cash','cash','Cash or bank'],['goalFunds','goal','Goal fund'],['mutualFunds','mf','Mutual fund'],['stocks','stock','Stock'],['gold','goldI','Gold item'],['silver','silver','Silver item'],['pf','pfI','PF year'],['receivables','lent','Money lent'],['property','land','Property']]
-    :[['accounts','loans','Credit card or OD'],['goldLoans','goldI','Gold loan'],['ledger','emi','Loan payment']];
+    :[['accounts','loans','Credit card or OD'],['goldLoans','goldI','Gold loan'],['borrowings','person','Money I borrowed (from a friend or family)'],['ledger','emi','Loan payment']];
   modal('<h3>Add</h3><div style="margin-top:6px">'+L.map(x=>'<button class="menu-item" data-act="add" data-col="'+x[0]+'"><span class="ib">'+IC[x[1]]+'</span>'+x[2]+'</button>').join('')+'</div>');
 }
 function openNewAmt(id){
@@ -946,6 +961,7 @@ document.addEventListener('click',e=>{
   if(a==='newAmt'){openNewAmt(t.dataset.id);return}
   if(a==='close'){closeModal();return}
   if(a==='smsPaste'){openPaste();return}
+  if(a==='payBack'){openPayBack(t.dataset.id);return}
   if(a==='txAdd'){openTx(null);return}
   if(a==='em'){if(t.disabled)return;UI.em=t.dataset.m;UI.ecat=null;UI.emore=false;saveUI();render();return}
   if(a==='ecat'){UI.ecat=t.dataset.c&&UI.ecat!==t.dataset.c?t.dataset.c:null;saveUI();const y=scrollY;render();scrollTo(0,y);return}
@@ -1003,6 +1019,7 @@ const CATS={
   Investments:['#1D4ED8','rgba(57,120,213,.14)','mf'],
   'Card payment':['#334155','rgba(51,65,85,.12)','loans'],
   'Loan payment':['#334155','rgba(51,65,85,.12)','emi'],
+  Borrowed:['#6D28D9','rgba(124,58,237,.13)','person'],
   Salary:['#15803D','rgba(22,163,106,.14)','income'],
   Received:['#15803D','rgba(22,163,106,.14)','income']
 };
@@ -1173,7 +1190,7 @@ function rollCycles(){
 
 /* ---------- apply / reverse a transaction on cards, ODs and loans ---------- */
 function applyFx(t){
-  const a=linkedAcct(t.src); t.fx={at:Date.now()};
+  const a=linkedAcct(t.src), keepBw=t.fx&&t.fx.bw; t.fx={at:Date.now()}; if(keepBw)t.fx.bw=keepBw;
   if(!a)return '';
   if(a.kind==='od'){
     const v=t.type==='expense'||t.type==='invest'?num(t.amt):(t.type==='income'||t.type==='refund'||t.cardPay)?-num(t.amt):0;
@@ -1195,6 +1212,7 @@ function applyFx(t){
   return a.name;
 }
 function reverseFx(t){
+  bwReverse(t);
   const a=linkedAcct(t.src); if(!a||!t.fx)return;
   const superseded=a.stmtAt&&t.fx.at&&a.stmtAt>t.fx.at;
   if(t.fx.od){a.outstanding=Math.max(0,num(a.outstanding)-t.fx.od);return}
@@ -1417,6 +1435,7 @@ function openTx(id,pre){
 function delTx(id){
   const i=S.txns.findIndex(x=>x.id===id); if(i<0)return;
   const before=JSON.stringify(S), t=S.txns[i];
+  if(t.borrowId){const b=S.borrowings.find(x=>x.id===t.borrowId);if(b&&bwLeft(b)>0&&b.closedOn)delete b.closedOn}
   if(t.fx&&t.fx.loanId){const g=S.goldLoans.find(x=>x.id===t.fx.loanId);if(g)g.outstanding=t.fx.loanPrev}
   reverseFx(t); S.txns.splice(i,1);
   UNDO=before; save(); toast((t.merchant||'Transaction')+' deleted','Undo',()=>{if(!UNDO)return;S=normalize(JSON.parse(UNDO));UNDO=null;save();toast('Restored')});
@@ -1424,14 +1443,16 @@ function delTx(id){
 function learnCat(m,c){const k=merchKey(m);if(!k)return;S.settings.catRules=S.settings.catRules||{};S.settings.catRules[k]=c}
 function openCat(id){
   const t=S.txns.find(x=>x.id===id); if(!t)return;
-  const list=t.type==='income'?['Salary','Received']:t.type==='transfer'?['Card payment','Loan payment','Other']:t.type==='invest'?['Investments']:SPEND_CATS;
+  const list=t.type==='income'||t.cat==='Borrowed'?['Salary','Received']:t.type==='transfer'?['Card payment','Loan payment','Other']:t.type==='invest'?['Investments']:SPEND_CATS;
   modal('<h3>Category</h3><p class="small muted" style="margin:0 0 8px">'+esc(t.merchant||'Transaction')+' · '+money(t.amt)+'</p><div class="catgrid">'+
     list.map(c=>'<button class="catb'+(c===t.cat?' on':'')+'" data-pickcat="'+esc(c)+'">'+catIcon(c)+'<span>'+esc(c)+'</span></button>').join('')+'</div>'+
+    (t.type==='income'||t.cat==='Borrowed'?'<button class="menu-item" data-bwmode="borrow">'+catIcon('Borrowed')+'Money I borrowed (I’ll pay it back)</button>':'<button class="menu-item" data-bwmode="repay">'+catIcon('Loan payment')+'Paying back money I borrowed</button>')+
     (t.type==='expense'?'<button class="menu-item" data-pickcat="__invest">'+catIcon('Investments')+'This was an investment</button><button class="menu-item" data-pickcat="__transfer">'+catIcon('Card payment')+'Moved between my own accounts</button>':''));
+  document.querySelectorAll('[data-bwmode]').forEach(b=>b.addEventListener('click',()=>{closeModal();openBwPick(t.id,b.dataset.bwmode)}));
   document.querySelectorAll('[data-pickcat]').forEach(b=>b.addEventListener('click',()=>{
     const c=b.dataset.pickcat, before=JSON.stringify(S);
-    reverseFx(t); delete t.rb;
-    if(c==='__invest'){t.type='invest';t.cat='Investments'}else if(c==='__transfer'){t.type='transfer';t.cat='Other'}else t.cat=c;
+    reverseFx(t); delete t.rb; delete t.borrowId;
+    if(c==='__invest'){t.type='invest';t.cat='Investments'}else if(c==='__transfer'){t.type='transfer';t.cat='Other'}else{if(t.cat==='Borrowed'||(t.type==='transfer'&&SPEND_CATS.includes(c)))t.type=(c==='Salary'||c==='Received')?'income':'expense';t.cat=c}
     applyFx(t);
     let n=0;
     if(t.merchant&&SPEND_CATS.includes(t.cat)){learnCat(t.merchant,t.cat);const k=merchKey(t.merchant);S.txns.forEach(o=>{if(o!==t&&o.auto&&o.type==='expense'&&merchKey(o.merchant)===k&&o.cat!==t.cat){o.cat=t.cat;n++}})}
@@ -1536,6 +1557,69 @@ function smsFromHash(){
   else if(r.dup)toast('Already added');
 }
 
+/* ================= v4.3: money borrowed from friends and family ================= */
+CATS.Borrowed=['#6D28D9','rgba(124,58,237,.13)','person'];
+function bwLeft(b){return Math.max(0,num(b.amount))}
+function bwNext(b){return num(b.monthly)>0?Math.min(num(b.monthly),bwLeft(b)):bwLeft(b)}
+function bwPayoff(b){if(!(num(b.monthly)>0)||bwLeft(b)<=0)return null;const n=Math.ceil(bwLeft(b)/num(b.monthly));return addMonths(b.dueDate||iso(today0()),n-1)}
+function bwTxns(id){return S.txns.filter(t=>t.borrowId===id).sort((a,b)=>a.date<b.date?1:-1)}
+/* how a transaction moves what you owe a person */
+function bwDelta(t){if(!t.borrowId)return 0;if(t.cat==='Borrowed')return num(t.amt);if(t.cat==='Loan payment')return -num(t.amt);return 0}
+function bwApply(t){const b=S.borrowings.find(x=>x.id===t.borrowId),d=bwDelta(t);if(!b||!d)return;b.amount=Math.max(0,Math.round((num(b.amount)+d)*100)/100);t.fx=t.fx||{at:Date.now()};t.fx.bw=d}
+function bwReverse(t){if(!t.fx||!t.fx.bw)return;const b=S.borrowings.find(x=>x.id===t.borrowId);if(b)b.amount=Math.max(0,Math.round((num(b.amount)-t.fx.bw)*100)/100);delete t.fx.bw}
+
+function openPayBack(id,preAmt){
+  const b=S.borrowings.find(x=>x.id===id); if(!b)return;
+  modal('<h3>Pay back '+esc(b.lender)+'</h3><p class="small muted" style="margin:0">Still to pay back: <span class="amt">'+money(bwLeft(b))+'</span></p><form id="pbForm">'+
+    '<label class="field"><span>Amount (₹)</span><input id="pb_a" inputmode="decimal" value="'+esc(preAmt||bwNext(b)||'')+'" autocomplete="off"></label>'+
+    '<label class="field"><span>Paid from</span><select id="pb_s">'+srcOptions((S.sources.find(s=>s.type==='bank')||{}).id||'cash')+'</select></label>'+
+    '<label class="field"><span>Date</span><input id="pb_d" type="date" value="'+iso(today0())+'"></label>'+
+    '<div class="actions"><button type="button" class="btn" data-act="close">Cancel</button><button type="submit" class="btn primary">Save payment</button></div></form>');
+  document.getElementById('pbForm').addEventListener('submit',e=>{
+    e.preventDefault(); const v=readNum(pb_a.value);
+    if(!(v>0)){toast('Enter an amount');return}
+    const before=JSON.stringify(S); recordPayBack(b,v,pb_s.value,pb_d.value||iso(today0()));
+    UNDO=before; closeModal(); save(); toast(payMsg(b,v),'Undo',()=>{if(!UNDO)return;S=normalize(JSON.parse(UNDO));UNDO=null;save();toast('Undone')});
+  });
+}
+function recordPayBack(b,v,src,date){
+  const t={id:uid(),date,amt:v,type:'transfer',cat:'Loan payment',merchant:'Paid back '+b.lender,borrowId:b.id,src:src||'',via:'manual'};
+  bwApply(t); applyFxNoReset(t); S.txns.push(t);
+  if(bwLeft(b)<=0){b.dueDate='';b.closedOn=date}
+  else if(b.dueDate&&num(b.monthly)>0&&date>=addMonths(b.dueDate,-1))b.dueDate=addMonths(b.dueDate,1);
+}
+function payMsg(b,v){return money(v)+' paid to '+b.lender+(bwLeft(b)>0?' · '+money(bwLeft(b))+' left'+(b.dueDate?' · next '+fds(b.dueDate):''):' · all paid back')}
+/* card/OD effect for a payment made from a card or OD, keeping the borrowing effect */
+function applyFxNoReset(t){const keep=t.fx;applyFx(t);if(keep&&keep.bw!=null){t.fx=Object.assign(t.fx||{},{bw:keep.bw})}}
+
+/* from the expense list: mark a payment or a receipt as borrowing */
+function openBwPick(txId,mode){
+  const t=S.txns.find(x=>x.id===txId); if(!t)return;
+  const L=S.borrowings.filter(b=>mode==='borrow'||bwLeft(b)>0);
+  modal('<h3>'+(mode==='borrow'?'Who lent you this?':'Who are you paying back?')+'</h3><p class="small muted" style="margin:0 0 6px">'+esc(t.merchant||'Transaction')+' · '+money(t.amt)+'</p>'+
+    L.map(b=>'<button class="menu-item" data-bw="'+esc(b.id)+'">'+catIcon('Borrowed')+'<span style="flex:1">'+esc(b.lender)+'</span><span class="small muted amt">'+money(bwLeft(b))+' left</span></button>').join('')+
+    (mode==='borrow'?'<form id="bwNew"><label class="field"><span>'+(L.length?'Or a new person':'Name')+'</span><input id="bw_n" value="'+esc(t.type==='income'&&!/@/.test(t.merchant||'')?t.merchant||'':'')+'" placeholder="Name" autocomplete="off"></label><div class="actions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>':
+     (L.length?'':'<p class="empty">You have no money to pay back. Add it in Loans → + → Money I borrowed.</p>')+'<div class="actions"><button type="button" class="btn" data-act="close">Cancel</button></div>'));
+  const go=(b)=>{
+    const before=JSON.stringify(S);
+    reverseFx(t); delete t.rb;
+    t.type='transfer'; t.cat=mode==='borrow'?'Borrowed':'Loan payment'; t.borrowId=b.id; t.auto=false;
+    if(mode!=='borrow'&&!t.merchant)t.merchant='Paid back '+b.lender;
+    if(mode==='borrow'&&!b.takenOn)b.takenOn=t.date;
+    bwApply(t); applyFxNoReset(t);
+    if(mode!=='borrow'&&bwLeft(b)<=0){b.dueDate='';b.closedOn=t.date}
+    else if(mode!=='borrow'&&b.dueDate&&num(b.monthly)>0&&t.date>=addMonths(b.dueDate,-1))b.dueDate=addMonths(b.dueDate,1);
+    rollCycles(); UNDO=before; closeModal(); save();
+    toast(mode==='borrow'?'You owe '+b.lender+' '+money(bwLeft(b)):payMsg(b,num(t.amt)),'Undo',()=>{if(!UNDO)return;S=normalize(JSON.parse(UNDO));UNDO=null;save();toast('Undone')});
+  };
+  document.querySelectorAll('[data-bw]').forEach(x=>x.addEventListener('click',()=>go(S.borrowings.find(b=>b.id===x.dataset.bw))));
+  const f=document.getElementById('bwNew');
+  if(f)f.addEventListener('submit',e=>{e.preventDefault();const n=bw_n.value.trim();if(!n){toast('Enter a name');return}
+    let b=S.borrowings.find(x=>x.lender.toLowerCase()===n.toLowerCase());
+    if(!b){b={id:uid(),lender:n,amount:0,monthly:0,dueDate:'',interest:0,takenOn:t.date,note:''};S.borrowings.push(b)}
+    go(b)});
+}
+
 /* ================= editors ================= */
 const SCH={
   income:{t:'Income',f:[['name','Name'],['amount','Monthly amount (₹)','money'],['note','Note']]},
@@ -1551,6 +1635,7 @@ const SCH={
   receipts:{t:'Money received',f:[['borrowerId','From','select',()=>S.receivables.map(r=>[r.id,r.borrower])],['amount','Amount (₹)','money'],['kind','What was it?','select',()=>[['interest','Interest (they still owe the same)'],['repayment','Repayment (they owe less)']]],['date','Date','date']]},
   property:{t:'Property',f:[['name','Name'],['value','Value today (₹)','money'],['note','Note']]},
   accounts:{t:'Card or overdraft',f:[['name','Name'],['outstanding','Amount due (₹)','money'],['dueDate','Due date','date'],['billDate','Next bill date','date'],['kind','Type','select',()=>[['card','Credit card'],['od','Overdraft']]],['note','Note']]},
+  borrowings:{t:'Money I borrowed',f:[['lender','Who lent it'],['amount','Still to pay back (₹)','money'],['monthly','Pay back each month (₹), optional','money'],['dueDate','Next payment, or pay-back date','date'],['interest','Interest you pay each month (₹)','money'],['takenOn','Borrowed on','date'],['note','Note']]},
   goldLoans:{t:'Gold loan',f:[['lender','Lender'],['outstanding','Amount to repay (₹)','money'],['dueDate','Due date','date'],['note','Note']]},
   goals:{t:'Goal',f:[['name','Goal'],['target','Target (₹)','money'],['monthly','Each month (₹)','money'],['fundId','Saved in','select',()=>[['','Not linked, I’ll type the amount']].concat(S.goalFunds.map(f=>[f.id,f.fund]))],['saved','Saved so far, if not linked (₹)','money']]},
   insurance:{t:'Insurance policy',f:[['policy','Policy'],['type','Type'],['sumAssured','Cover (₹)','money'],['premium','Premium (₹)','money'],['frequency','How often','select',()=>[['Annually','Every year'],['Half-yearly','Every 6 months'],['Quarterly','Every 3 months'],['Monthly','Every month']]],['renewal','Next renewal','date'],['end','Ends on','date'],['note','Note']]},
@@ -1580,7 +1665,7 @@ function openEditor(col,id,preset,hint){
   if(!item&&!preset)sch.f.forEach(f=>{if(f[2]==='date'&&!v[f[0]]&&(f[0]==='date'||f[0]==='updated'))v[f[0]]=iso(today0())});
   if(col==='receipts'&&!item&&!preset){v.kind='interest';const r=S.receivables.find(x=>num(x.monthlyInterest)>0);if(r){v.borrowerId=r.id;v.amount=r.monthlyInterest}}
   EDIT={col,id:item?item.id||'loan':null};
-  modal('<h3>'+(item?'Edit ':'Add ')+esc(sch.t.toLowerCase())+'</h3>'+(hint?'<p class="muted small" style="margin:0">'+hint+'</p>':'')+
+  modal('<h3>'+(item?'Edit ':'Add ')+esc(sch.t.toLowerCase().replace(/\bi\b/g,'I'))+'</h3>'+(hint?'<p class="muted small" style="margin:0">'+hint+'</p>':'')+
     '<form id="edForm">'+sch.f.map(f=>fieldHTML(f,v[f[0]])).join('')+
     '<div class="actions">'+(item&&col!=='loan'?'<button type="button" class="btn danger" data-act="del">Delete</button>':'<button type="button" class="btn" data-act="close">Cancel</button>')+'<button type="submit" class="btn primary">Save</button></div></form>');
   document.getElementById('edForm').addEventListener('submit',e=>{e.preventDefault();submitEditor()});
@@ -1665,7 +1750,7 @@ function summaryForSheet(){
   const c=calc();
   return {
     rows:[['Net worth',Math.round(c.net)],['Total assets',Math.round(c.assets)],['Total debt',Math.round(c.debt)],['Ready money',Math.round(c.liquid)],['Net worth without land',Math.round(c.netExLand)],
-      ['',''],['ASSETS',''],...c.groups.map(x=>[x.name,Math.round(x.v)]),['',''],['DEBTS',''],[(S.loan&&S.loan.name)||'Loan',Math.round(c.loanOut)],['Gold loans',Math.round(c.goldLoanOut)],['Credit cards',Math.round(c.cardsOut)],['Salary OD',Math.round(c.odOut)],
+      ['',''],['ASSETS',''],...c.groups.map(x=>[x.name,Math.round(x.v)]),['',''],['DEBTS',''],[(S.loan&&S.loan.name)||'Loan',Math.round(c.loanOut)],['Gold loans',Math.round(c.goldLoanOut)],['Borrowed from people',Math.round(c.borrowedOut)],['Credit cards',Math.round(c.cardsOut)],['Salary OD',Math.round(c.odOut)],
       ['',''],['MONTHLY',''],['Income',Math.round(c.income)],['Committed',Math.round(c.committed)],['You keep',Math.round(c.left)],['',''],['THIS MONTH',''],['Spent',Math.round(monthStats(curMonth()).spent)],['Received',Math.round(monthStats(curMonth()).inc)]],
     txns:S.txns.slice().sort((a,b)=>a.date<b.date?1:-1).slice(0,1000).map(t=>[t.date,t.merchant||'',t.cat||'',srcName(t.src)||'',(TTYPES.find(x=>x[0]===t.type)||['',''])[1],(t.type==='income'||t.type==='refund'?1:-1)*num(t.amt)]),
     history:S.snapshots.filter(s=>s.netWorth!=null).map(s=>[s.date,s.assets,s.debt,s.netWorth])
