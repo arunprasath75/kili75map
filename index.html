@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#F5F7FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B1020" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -247,7 +247,10 @@ table.t td:first-child{text-align:left;padding-left:0}
 .menu-item .ib svg{width:18px;height:18px}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 90px);transform:translateX(-50%);background:var(--glass);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border:1px solid var(--glassB);color:var(--label);padding:11px 12px 11px 16px;border-radius:18px;font-size:14px;font-weight:600;z-index:90;width:max-content;max-width:92vw;box-shadow:var(--shadow);display:flex;align-items:center;gap:12px}
 .toast button{background:var(--blue);border:0;color:#fff;font-weight:700;border-radius:999px;height:32px;padding:0 13px;cursor:pointer}
-body.hide .amt{filter:blur(8px);user-select:none}
+body.hide .amt,body.hide .pv{filter:blur(8px);user-select:none;-webkit-user-select:none}
+body.hide .nomask .pv,body.hide .nomask .amt{filter:none}
+html,body{touch-action:manipulation}
+.btn[disabled]{opacity:.45}
 body.hide .chart{filter:blur(9px)}
 
 /* v4.1 heroes: equal size, two colours */
@@ -298,7 +301,11 @@ body.hide .chart{filter:blur(9px)}
 @media (max-width:360px){.agrid{grid-template-columns:repeat(2,minmax(0,1fr))}.hv{font-size:32px}.wh-body{flex-direction:column;align-items:stretch}.wh-body svg{align-self:center}}
 
 /* v4.2 expenses */
-.hero-o{background:linear-gradient(145deg,#7C2D12 0%,#C2410C 55%,#EA7A16 100%);box-shadow:0 18px 40px rgba(124,45,18,.28)}
+.hero-o{background:linear-gradient(145deg,#1C1410 0%,#3A2214 60%,#5A3018 100%);box-shadow:0 18px 40px rgba(28,20,16,.3)}
+.hbar{background:rgba(255,255,255,.08)}
+.hleg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:12px;color:rgba(255,255,255,.85)}
+.hleg span{display:inline-flex;align-items:center;gap:5px}
+.hleg i{width:8px;height:8px;border-radius:2px}
 .hbar{display:flex;gap:2px;height:8px;border-radius:5px;overflow:hidden;margin-top:12px}
 .hbar i{display:block;min-width:3px}
 .hf3{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -352,7 +359,7 @@ body.hide .chart{filter:blur(9px)}
 'use strict';
 /* ================= storage ================= */
 const KEY='fd_data_v1', SKEY='fd_sync_v1', UKEY='fd_ui_v1';
-const APP_VERSION='4.3.0';
+const APP_VERSION='4.4.0';
 const COLS=['income','commitments','cash','goalFunds','mutualFunds','stocks','gold','silver','pf','receivables','receipts','property','accounts','goldLoans','goals','insurance','snapshots','txns','sources','borrowings'];
 function blank(){const o={app:'finance-dashboard',schema:1,updatedAt:null,settings:{goldRate:0,silverRate:0,ratesUpdated:'',prepayFeePct:3.54},loan:null};COLS.forEach(k=>o[k]=[]);return o}
 function normalize(d){
@@ -450,7 +457,7 @@ function calc(){
   }
   const emi=L&&loanOut>0?num(L.emi):0;
   const cards=S.accounts.filter(a=>a.kind!=='od'), ods=S.accounts.filter(a=>a.kind==='od');
-  const cardsOut=sum(cards,a=>num(a.outstanding)+cardUnbilled(a)), odOut=sum(ods,'outstanding'), goldLoanOut=sum(S.goldLoans,'outstanding');
+  const cardsOut=sum(cards,'outstanding'), odOut=sum(ods,'outstanding'), goldLoanOut=sum(S.goldLoans,'outstanding');
   const borrowedOut=sum(S.borrowings,b=>Math.max(0,num(b.amount)));
   const debt=loanOut+cardsOut+odOut+goldLoanOut+borrowedOut;
   const income=sum(S.income,'amount');
@@ -602,12 +609,13 @@ const TABS=[['home','Home'],['expenses','Expenses'],['wealth','Wealth'],['loans'
 function gbtn(icon,label,act,extra){return '<button class="gbtn" aria-label="'+esc(label)+'" '+act+'>'+IC[icon]+(extra||'')+'</button>'}
 function eyeBtn(){return gbtn(UI.hide?'eyeOff':'eye',UI.hide?'Show amounts':'Hide amounts','data-act="hide"')}
 function topH(title,small,btns,back){
-  return '<header class="top"><div class="bar">'+(back?'<button class="back" data-act="back">'+IC.back+esc(back)+'</button>':'')+'<div class="gbtns">'+(btns||'')+'</div></div>'+
-    (small?'<div class="small">'+esc(small)+'</div>':'')+'<h1>'+esc(title)+'</h1></header>';
+  return '<header class="top"><div class="bar">'+(back?'<button class="back" data-act="back">'+IC.back+esc(back)+'</button>':'')+'<div class="gbtns">'+(back||/data-act="hide"/.test(btns||'')?'':eyeBtn())+(btns||'')+'</div></div>'+
+    (small?'<div class="small nomask">'+esc(small)+'</div>':'')+'<h1'+(back?' class="pv"':'')+'>'+esc(title)+'</h1></header>';
 }
 function rowH(icon,t,s,v,act,chev){
+  const own=/data-act="(edit|detail)"/.test(act||'');
   return '<div class="row'+(act?' tap':'')+'"'+(act||'')+(act?' role="button" tabindex="0"':'')+'>'+(icon?'<span class="ib">'+IC[icon]+'</span>':'')+
-    '<div class="m"><div class="t">'+t+'</div>'+(s?'<div class="s">'+s+'</div>':'')+'</div>'+(v!=null?'<div class="v">'+v+'</div>':'')+(chev?'<span class="chev">'+IC.chevR+'</span>':'')+'</div>';
+    '<div class="m"><div class="t'+(own?' pv':'')+'">'+t+'</div>'+(s?'<div class="s pv">'+s+'</div>':'')+'</div>'+(v!=null?'<div class="v pv">'+v+'</div>':'')+(chev?'<span class="chev">'+IC.chevR+'</span>':'')+'</div>';
 }
 function ringSVG(p,size,stroke,col,txt,sub,dark){
   const r=(size-stroke)/2,C=2*Math.PI*r,d=(Math.max(0,Math.min(1,p))*C).toFixed(1);
@@ -633,7 +641,7 @@ function cardColors(name,kind){
 function walletItems(c){
   const out=[];
   const dd=x=>x?days(x):null;
-  S.accounts.forEach(a=>{const unb=cardUnbilled(a),billed=num(a.outstanding)>0;out.push({kind:'account',id:a.id,name:a.name,type:a.kind==='od'?'Overdraft':'Credit card',amount:num(a.outstanding)+unb,due:billed?a.dueDate:(unb>0?a.billDate:''),dueLab:!billed&&unb>0?'Next bill':'',d:billed?dd(a.dueDate):null,col:cardColors(a.name,a.kind),foot:num(a.outstanding)>0?'Due '+fds(a.dueDate):'Clear'})});
+  S.accounts.forEach(a=>{const unb=cardUnbilled(a),billed=num(a.outstanding)>0;out.push({kind:'account',id:a.id,name:a.name,type:a.kind==='od'?'Overdraft':'Credit card',amount:num(a.outstanding),unb,due:billed?a.dueDate:(unb>0?a.billDate:''),dueLab:!billed&&unb>0?'Next bill':'',d:billed?dd(a.dueDate):null,col:cardColors(a.name,a.kind),foot:num(a.outstanding)>0?'Due '+fds(a.dueDate):'Clear'})});
   S.goldLoans.forEach(g=>{const it=S.gold.filter(x=>x.pledgedTo===g.id);out.push({kind:'goldloan',id:g.id,name:g.lender,type:'Gold loan',amount:num(g.outstanding),due:num(g.outstanding)>0?g.dueDate:'',d:num(g.outstanding)>0?dd(g.dueDate):null,col:cardColors(g.lender,'goldloan'),foot:num(g.outstanding)>0?'Due '+fds(g.dueDate)+(it.length?' · '+it.map(x=>x.item).join(' + '):''):'Closed'})});
   S.borrowings.forEach(b=>{const left=bwLeft(b),on=left>0&&b.dueDate;out.push({kind:'borrow',id:b.id,name:b.lender,type:'Borrowed',amount:left,due:on?b.dueDate:'',d:on?dd(b.dueDate):null,col:cardColors(b.lender,'borrow'),foot:left>0?(on?'Pay '+money(bwNext(b))+' by '+fds(b.dueDate):'No date set'):'Paid back'})});
   if(S.loan)out.push({kind:'loan',id:'loan',name:S.loan.name||'Loan',type:num(S.loan.rate)+'%',amount:c.loanOut,due:c.nextEmi||'',d:c.nextEmi?dd(c.nextEmi):null,col:cardColors(S.loan.name,'loan'),foot:c.nextEmi?'EMI '+fds(c.nextEmi)+' · '+money(c.emi):'Cleared'});
@@ -643,7 +651,7 @@ function dueWords(d){return d==null?'':d<0?(-d)+' days late':d===0?'today':d===1
 function wcard(w,cls,style){
   const due=w.due?(w.kind==='loan'?'EMI ':w.dueLab?'Bill ':'Due ')+fds(w.due):(w.amount>0?'':'Cleared');
   return '<button class="wc '+(cls||'')+'" style="background:linear-gradient(135deg,'+w.col[0]+','+w.col[1]+');'+(style||'')+'" data-act="detail" data-kind="'+w.kind+'" data-id="'+esc(w.id)+'" aria-label="'+esc(w.name+', '+money(w.amount)+(w.due?', due '+fd(w.due):''))+'">'+
-    '<div class="h"><span>'+esc(w.name)+'</span><span>'+(cls==='peek'&&w.due?(w.dueLab?'bill ':'')+esc(fds(w.due))+(w.d!=null?' · '+dueWords(w.d):''):esc(w.type))+'</span></div>'+
+    '<div class="h"><span class="pv">'+esc(w.name)+'</span><span>'+(cls==='peek'&&w.due?(w.dueLab?'bill ':'')+esc(fds(w.due))+(w.d!=null?' · '+dueWords(w.d):''):esc(w.type))+'</span></div>'+
     '<div class="wb"><div class="wl"><div class="k">'+(w.dueLab||(w.kind==='loan'?'Next EMI':'Due date'))+'</div><div class="dv">'+(w.due?esc(fds(w.due)):'—')+'</div>'+(w.kind==='loan'&&w.due?'<div class="k" style="margin-top:2px">'+money(S.loan.emi)+'</div>':'')+'</div>'+
     '<div class="wr"><div class="k">Outstanding</div><div class="ov amt">'+money(w.amount)+'</div>'+(w.d!=null?'<span class="dleft'+(w.d<0?' late':w.d<=7?' soon':'')+'">'+dueWords(w.d)+'</span>':'')+'</div></div></button>';
 }
@@ -653,7 +661,7 @@ function swRow(x){
   return '<div class="sw" data-kind="'+x.kind+'" data-id="'+esc(x.id)+'" role="button" tabindex="0" aria-label="'+esc(x.name+', '+money(x.amount)+', '+dueWords(x.d)+'. Swipe right to mark paid, left to delete')+'">'+
     '<div class="bgL">'+IC.tick+' Paid</div><div class="bgR"><button data-act="delDue" data-kind="'+x.kind+'" data-id="'+esc(x.id)+'">Delete</button></div>'+
     '<div class="swc"><div class="dd '+cls+'"><b>'+(late?-x.d:x.d)+'</b><span>'+(late?'late':x.d===1?'day':'days')+'</span></div>'+
-    '<div class="mm"><div class="t">'+esc(x.name)+'</div><div class="s">'+fds(x.date)+' · '+esc(x.what)+'</div></div>'+
+    '<div class="mm"><div class="t pv">'+esc(x.name)+'</div><div class="s pv">'+fds(x.date)+' · '+esc(x.what)+'</div></div>'+
     '<div class="amt-r amt">'+money(x.amount)+'</div></div></div>';
 }
 function welcome(){
@@ -695,7 +703,7 @@ function vHome(){
   return h;
 }
 function portfolioCard(c,tap){
-  const items=[{n:'Gold',v:c.gold,col:'#E0A93B',x:nf2.format(c.goldG)+' g'},{n:'Goal funds',v:c.goalFunds,col:'var(--green)',x:signPct(sum(S.goalFunds,'invested')?(c.goalFunds-sum(S.goalFunds,'invested'))/sum(S.goalFunds,'invested'):NaN)},
+  const items=[{n:'Gold',v:c.gold,col:'#E0A93B',x:UI.hide?'':nf2.format(c.goldG)+' g'},{n:'Goal funds',v:c.goalFunds,col:'var(--green)',x:signPct(sum(S.goalFunds,'invested')?(c.goalFunds-sum(S.goalFunds,'invested'))/sum(S.goalFunds,'invested'):NaN)},
     {n:'Mutual funds',v:c.mfCur,col:'var(--blue)',x:signPct(c.mfInv?(c.mfCur-c.mfInv)/c.mfInv:NaN)},{n:'Stocks',v:c.stCur,col:'var(--navy)',x:signPct(c.stInv?(c.stCur-c.stInv)/c.stInv:NaN)},
     {n:'Silver',v:c.silver,col:'#9AA3B5',x:''}].filter(i=>i.v>0);
   const tot=sum(items,'v')||1, r=38, C=2*Math.PI*r; let off=0;
@@ -763,11 +771,12 @@ function vLoans(){
   const c=calc(), D=dues(c);
   const all=walletItems(c), f=UI.lf||'all';
   const soonIds=new Set(D.filter(x=>x.d<=21).map(x=>x.kind==='emi'?'loan':x.id));
-  let W=all.filter(w=>f==='all'?w.amount>0:f==='soon'?soonIds.has(w.id):w.amount<=0);
+  const act=w=>w.amount>0||w.unb>0;
+  let W=all.filter(w=>f==='all'?act(w):f==='soon'?soonIds.has(w.id):!act(w));
   W.sort((a,b)=>(b.d==null?-9e9:b.d)-(a.d==null?-9e9:a.d)); /* farthest due at the back, next payment in front */
   let h=topH('Loans',null,gbtn('plus','Add a loan or card','data-act="addMenu" data-menu="loans"'));
   h+='<div style="padding:2px 2px 0;display:flex;align-items:baseline;gap:10px"><span class="big amt" style="font-size:32px">'+money(c.debt)+'</span><span class="small muted">owed in total</span></div>';
-  const cnt={all:all.filter(w=>w.amount>0).length,soon:all.filter(w=>soonIds.has(w.id)).length,clear:all.filter(w=>w.amount<=0).length};
+  const cnt={all:all.filter(act).length,soon:all.filter(w=>soonIds.has(w.id)).length,clear:all.filter(w=>!act(w)).length};
   h+='<div class="chips">'+[['all','All '+cnt.all],['soon','Due soon '+cnt.soon],['clear','Cleared '+cnt.clear]].map(x=>'<button class="chip'+(f===x[0]?' on':'')+'" data-act="lf" data-f="'+x[0]+'" aria-pressed="'+(f===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
   if(W.length){
     const peek=52, H=196, n=W.length;
@@ -811,12 +820,12 @@ function vDetail(){
        (num(b.interest)>0?rowH(null,'Interest each month',null,'<span class="amt">'+money(b.interest)+'</span>'):'')+
        (b.takenOn?rowH(null,'Borrowed on',null,fd(b.takenOn)):'')+(b.note?rowH(null,'Note',esc(b.note),null):'')+'</div>'+
        '<div class="pills" style="margin-top:12px">'+(left>0?'<button class="pill blue" data-act="payBack" data-id="'+esc(b.id)+'">'+IC.tick+' Pay back</button>':'')+'<button class="pill" data-act="edit" data-col="borrowings" data-id="'+esc(b.id)+'">Edit</button></div></div>'+
-       '<div class="card"><div class="card-h"><h2>Payments</h2><span class="small muted">'+H.length+'</span></div>'+(H.length?H.map(txRow).join(''):'<div class="empty">No payments yet. Tap Pay back, or in Expenses swipe a payment to '+esc(b.lender)+' right and choose “Paying back money I borrowed”.</div>')+'</div>';
+       '<div class="card"><div class="card-h"><h2>Payments</h2><span class="small muted">'+H.length+'</span></div>'+(H.length?H.map(txRow).join(''):'<div class="empty pv">No payments yet. Tap Pay back, or in Expenses swipe a payment to '+esc(b.lender)+' right and choose “Paying back money I borrowed”.</div>')+'</div>';
   } else if(w.kind==='account'){
     const a=S.accounts.find(x=>x.id===w.id), d=days(a.dueDate), zero=num(a.outstanding)<=0;
     const card=isCard(a), unb=cardUnbilled(a), recent=cardTxns(a).concat(S.txns.filter(t=>!card&&linkedAcct(t.src)===a)).filter((t,i,arr)=>arr.indexOf(t)===i).sort((x,y)=>x.date<y.date?1:-1).slice(0,8);
     h+='<div class="card"><div class="rows">'+rowH(null,card?'Bill due':'Amount due',a.est?'estimated until the bank’s bill SMS arrives':null,'<span class="amt">'+money(a.outstanding)+'</span>')+
-       (card?rowH(null,'Unbilled','spends since '+fds(lastBill(a)||a.billDate)+', go into the next bill','<span class="amt">'+money(unb)+'</span>')+rowH(null,'Total outstanding',null,'<b class="amt">'+money(num(a.outstanding)+unb)+'</b>'):'')+
+       (card?rowH(null,'Unbilled','spends since '+fds(lastBill(a)||a.billDate)+', not in the bill yet; they go into the next bill','<span class="amt">'+money(unb)+'</span>'):'')+
        rowH(null,'Due date',zero?'':(d<0?(-d)+' days late':'in '+d+' days'),fd(a.dueDate))+rowH(null,card?'Next bill date':'Next bill',null,fd(a.billDate))+(a.note?rowH(null,'Note',esc(a.note),null):'')+'</div>'+
        '<div class="pills">'+(zero?'':'<button class="pill green" data-act="pay" data-kind="account" data-id="'+esc(a.id)+'">'+IC.tick+' Mark paid</button>')+'<button class="pill" data-act="newAmt" data-id="'+esc(a.id)+'">New bill amount</button><button class="pill" data-act="edit" data-col="accounts" data-id="'+esc(a.id)+'">Edit</button></div></div>'+
        (recent.length?'<div class="card"><div class="card-h"><h2>Recent on this '+(card?'card':'account')+'</h2></div>'+recent.map(txRow).join('')+'</div>':'');
@@ -836,16 +845,16 @@ function vMore(){
   let h=topH('More');
   if(c){
     h+='<div class="card"><div class="card-h"><h2>Goals</h2><button class="link" data-act="add" data-col="goals">+ Add</button></div><div class="rows" style="margin-top:4px">'+
-       (c.goals.length?c.goals.map(g=>'<div class="row tap" style="display:block" data-act="edit" data-col="goals" data-id="'+esc(g.id)+'" role="button" tabindex="0"><div style="display:flex;justify-content:space-between;gap:10px"><span class="t">'+esc(g.name)+'</span><span class="small muted">'+pct(g.done,0)+'</span></div><div class="prog"><div style="width:'+Math.max(2,Math.min(100,g.done*100)).toFixed(1)+'%"></div></div><div class="s" style="display:flex;justify-content:space-between;margin-top:6px"><span class="amt">'+money(g.saved)+' of '+compact(g.target)+'</span><span>'+compact(g.monthly)+'/month'+(g.monthsLeft!=null?' · '+yM(g.monthsLeft)+' left':'')+'</span></div></div>').join(''):'<div class="empty">No goals yet.</div>')+'</div></div>';
-    h+='<div class="card"><div class="card-h"><h2>How you’re doing</h2></div><div style="margin-top:4px">'+checks(c).map(x=>'<div class="check"><i style="background:'+(x[0]==='ok'?'var(--green)':x[0]==='warn'?'var(--orange)':'var(--red)')+'"></i><span>'+x[1]+'</span></div>').join('')+'</div></div>';
+       (c.goals.length?c.goals.map(g=>'<div class="row tap" style="display:block" data-act="edit" data-col="goals" data-id="'+esc(g.id)+'" role="button" tabindex="0"><div style="display:flex;justify-content:space-between;gap:10px"><span class="t pv">'+esc(g.name)+'</span><span class="small muted">'+pct(g.done,0)+'</span></div><div class="prog"><div style="width:'+Math.max(2,Math.min(100,g.done*100)).toFixed(1)+'%"></div></div><div class="s" style="display:flex;justify-content:space-between;margin-top:6px"><span class="amt">'+money(g.saved)+' of '+compact(g.target)+'</span><span>'+compact(g.monthly)+'/month'+(g.monthsLeft!=null?' · '+yM(g.monthsLeft)+' left':'')+'</span></div></div>').join(''):'<div class="empty">No goals yet.</div>')+'</div></div>';
+    h+='<div class="card"><div class="card-h"><h2>How you’re doing</h2></div><div style="margin-top:4px">'+checks(c).map(x=>'<div class="check pv"><i style="background:'+(x[0]==='ok'?'var(--green)':x[0]==='warn'?'var(--orange)':'var(--red)')+'"></i><span>'+x[1]+'</span></div>').join('')+'</div></div>';
     h+='<div class="card"><div class="card-h"><h2>Insurance</h2><button class="link" data-act="add" data-col="insurance">+ Add</button></div><div class="rows" style="margin-top:4px">'+(S.insurance.length?S.insurance.map(i=>rowH('shield',esc(i.policy),'cover '+compact(i.sumAssured)+' · renews '+fd(i.renewal),'<span class="amt">'+money(i.premium)+'</span>',' data-act="edit" data-col="insurance" data-id="'+esc(i.id)+'"')).join(''):'<div class="empty">No policies yet.</div>')+'</div></div>';
   }
   const ok=SY.state==='ok'&&!SY.dirty;
-  h+='<div class="card"><div class="card-h"><h2>Google Sheet sync</h2>'+(conn?'<span class="small" style="font-weight:700;color:'+(ok?'var(--greenT)':SY.state==='error'?'var(--redT)':'var(--orangeT)')+'">'+(ok?'Synced':SY.state==='error'?'Problem':SY.state==='offline'?'Offline':'Waiting')+'</span>':'')+'</div>'+
+  h+='<div class="card nomask"><div class="card-h"><h2>Google Sheet sync</h2>'+(conn?'<span class="small" style="font-weight:700;color:'+(ok?'var(--greenT)':SY.state==='error'?'var(--redT)':'var(--orangeT)')+'">'+(ok?'Synced':SY.state==='error'?'Problem':SY.state==='offline'?'Offline':'Waiting')+'</span>':'')+'</div>'+
      (conn?'<div class="rows" style="margin-top:4px">'+rowH('sync','Last synced',esc(SY.msg||''),ago(SY.lastSync))+'</div><div class="pills"><button class="pill blue" data-act="syncnow">Sync now</button><button class="pill" data-act="pullnow">Download from Sheet</button><button class="pill" style="color:var(--redT)" data-act="disconnect">Disconnect</button></div>'
       :'<p class="small muted" style="margin:6px 0 0">Not connected. Paste your sync link and secret phrase from SETUP.md.</p><label class="field"><span>Sync link (web app URL)</span><input id="syUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label><label class="field"><span>Secret phrase</span><input id="syTok" type="password" autocomplete="off"></label><div class="pills"><button class="pill blue" data-act="connect">Connect</button></div>')+'</div>';
-  h+='<div class="card"><div class="rows">'+
-     rowH('eye','Hide amounts','blurs every number',UI.hide?'On':'Off',' data-act="hide"')+
+  h+='<div class="card nomask"><div class="rows">'+
+     rowH('eye','Hide personal details','hides amounts, names, dates and plans',UI.hide?'On':'Off',' data-act="hide"')+
      rowH('sms','Auto-add from SMS','send bank SMS here with a Shortcut',null,' data-act="smsHelp"',true)+
      rowH('loans','Cards and accounts','link cards from SMS to your bills',null,' data-act="sources"',true)+
      rowH('backup','Download backup','one file with all your data',null,' data-act="export"',true)+
@@ -865,6 +874,7 @@ function render(){
   document.getElementById('app').innerHTML=UI.detail?vDetail():(map[UI.tab]||vHome)();
   document.getElementById('tabs').innerHTML=TABS.map(t=>'<button class="'+(UI.tab===t[0]?'on':'')+'" data-act="tab" data-tab="'+t[0]+'" aria-current="'+(UI.tab===t[0]?'page':'false')+'">'+IC[t[0]]+'<span>'+t[1]+'</span></button>').join('');
   document.body.classList.toggle('hide',!!UI.hide);
+  if(UI.hide)maskDom(document.getElementById('app'));
   document.querySelectorAll('details.grp').forEach(d=>d.addEventListener('toggle',()=>{if(d.open){UI.open=d.dataset.grp;saveUI()}else if(UI.open===d.dataset.grp){UI.open=null;saveUI()}}));
   initSwipes();
   renderDot();
@@ -976,11 +986,11 @@ document.addEventListener('click',e=>{
   if(a==='fee'){openFee();return}
   if(a==='export'){exportData();return}
   if(a==='import'){importData();return}
-  if(a==='wipe'){if(confirm('Erase all data on this phone? Your Google Sheet and backup files are not touched.')&&confirm('Really erase? This can’t be undone.')){localStorage.removeItem(KEY);S=normalize(blank());SY.lastRemoteAt=null;SY.dirty=false;saveSY();go('home');toast('Erased from this phone')}return}
+  if(a==='wipe'){confirmType('Erase all data on this phone?','Everything stored in this app on this phone is removed. Your Google Sheet and downloaded backup files are not touched. This can’t be undone.','Erase',()=>{localStorage.removeItem(KEY);S=normalize(blank());SY.lastRemoteAt=null;SY.dirty=false;saveSY();go('home');toast('Erased from this phone')});return}
   if(a==='connect'){connectSync();return}
   if(a==='disconnect'){if(confirm('Disconnect sync on this phone? Your data stays here and in the Sheet.')){SY=Object.assign(SY,{url:'',token:'',state:'off',msg:'',lastRemoteAt:null});saveSY();render()}return}
   if(a==='syncnow'){syncNow(true);return}
-  if(a==='pullnow'){if(confirm('Replace the data on this phone with the copy in your Google Sheet?'))pull(true);return}
+  if(a==='pullnow'){confirmType('Replace this phone’s data with the Sheet’s copy?','Everything on this phone is replaced by the copy in your Google Sheet. Changes made here since the last sync are lost.','Replace',()=>pull(true));return}
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&document.getElementById('modalRoot').innerHTML){closeModal();return}
@@ -998,8 +1008,8 @@ function importData(){
   inp.onchange=()=>{const f=inp.files[0];if(!f)return;const r=new FileReader();
     r.onload=()=>{let d;try{d=JSON.parse(r.result)}catch(_){toast('That file isn’t valid data');return}
       if(!d||d.app!=='finance-dashboard'){toast('This isn’t a Money Tracker file');return}
-      if(hasData()&&!confirm('Replace the data on this phone with this file?'))return;
-      S=normalize(d);UI.tab='home';UI.detail=null;saveUI();save();toast('Imported')};
+      const doIt=()=>{S=normalize(d);UI.tab='home';UI.detail=null;saveUI();save();toast('Imported')};
+      if(hasData())confirmType('Replace this phone’s data with this file?','Everything on this phone is replaced by the backup file. It also replaces your Google Sheet at the next sync.','Replace',doIt);else doIt()};
     r.readAsText(f)};
   inp.click();
 }
@@ -1074,7 +1084,7 @@ function cleanMerchant(m){
 /* returns null (not money), or {kind:'spend'|'credit'|'cardpay'|'statement'|'loanpay', ...} */
 function parseSms(raw){
   const s=normSms(raw); if(!s)return null;
-  if(/\bOTP\b|one[- ]time password|verification code|is your code/i.test(s))return null;
+  if(isOtp(s))return null;
   const bank=bankOf(s), date=smsDate(s);
   let m;
   /* card statement / bill generated */
@@ -1124,7 +1134,8 @@ function parseSms(raw){
     return {kind:'credit',bank,card:false,last4:m[2],amt:amtOf(m[1]),merchant:'',date};
   return null;
 }
-function looksLikeMoney(s){return /(?:Rs\.?|INR|₹) ?\d/i.test(s)&&/debit|credit|spent|paid|received|due/i.test(s)&&!/\bOTP\b/i.test(s)}
+function isOtp(s){return /\bOTP\b|one[- ]?time[- ]?pass|passcode|verification code|security code|auth(?:entication)? code|do not share|don'?t share|never share|valid (?:for|till|upto)|expires? in|is your code|\bcode\b.{0,20}\b\d{4,8}\b/i.test(s)}
+function looksLikeMoney(s){return /(?:Rs\.?|INR|₹) ?\d/i.test(s)&&/debit|credit|spent|paid|received|due/i.test(s)&&!isOtp(s)}
 
 /* ---------- accounts the SMS mention (auto-created, linkable to a card/OD/loan) ---------- */
 function srcKey(p){return (p.bank+'|'+(p.kind==='loanpay'?'loan':p.card?'card':'acct')+'|'+(p.last4||'')).toLowerCase()}
@@ -1323,6 +1334,8 @@ Object.assign(IC,{
   sms:SV('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>'),
   link:SV('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')
 });
+const BARC={Food:'#FDBA74',Groceries:'#86EFAC',Shopping:'#F9A8D4',Fuel:'#FDE047',Travel:'#67E8F9',Bills:'#A5B4FC',Health:'#FCA5A5',Subscriptions:'#C4B5FD',People:'#5EEAD4',Other:'#E2E8F0'};
+function barCol(c){return BARC[c]||'#E2E8F0'}
 function catIcon(c,sz){const k=CATS[c]||CATS.Other;return '<span class="ci" style="background:'+k[1]+';color:'+k[0]+(sz?';width:'+sz+'px;height:'+sz+'px':'')+'">'+IC[k[2]]+'</span>'}
 function curMonth(){return iso(today0()).slice(0,7)}
 
@@ -1332,19 +1345,20 @@ function vExpenses(){
   let h=topH('Expenses',null,gbtn('paste','Paste bank SMS','data-act="smsPaste"')+gbtn('plus','Add an expense','data-act="txAdd"'));
   /* month switcher */
   const isNow=k===curMonth();
-  h+='<div class="mswitch"><button class="gbtn sm" data-act="em" data-m="'+shiftMonth(k,-1)+'" aria-label="Previous month">'+IC.back+'</button><b>'+esc(monthName(k))+'</b><button class="gbtn sm" data-act="em" data-m="'+shiftMonth(k,1)+'" aria-label="Next month"'+(isNow?' disabled':'')+'>'+IC.chevR+'</button></div>';
+  h+='<div class="mswitch nomask"><button class="gbtn sm" data-act="em" data-m="'+shiftMonth(k,-1)+'" aria-label="Previous month">'+IC.back+'</button><b>'+esc(monthName(k))+'</b><button class="gbtn sm" data-act="em" data-m="'+shiftMonth(k,1)+'" aria-label="Next month"'+(isNow?' disabled':'')+'>'+IC.chevR+'</button></div>';
   /* hero */
   const diff=st.spent-prev.spent, newN=S.txns.filter(t=>t.isNew).length;
   const top=Object.entries(st.cats).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   h+='<section class="hero hero-o" aria-label="Spending in '+esc(monthName(k))+'"><div class="hh"><span class="ht">Spent in '+esc(monthName(k,true))+'</span>'+
      (newN?'<span class="chip">'+newN+' new from SMS</span>':(prev.spent>0?'<span class="chip">'+(diff<=0?'↓ ':'↑ ')+compact(Math.abs(diff))+' vs '+esc(monthName(shiftMonth(k,-1),true))+'</span>':''))+'</div>'+
      '<div class="hv amt">'+money(st.spent)+'</div><div class="hs">'+(st.T.length?st.T.filter(t=>t.type==='expense').length+' spends this month':'Nothing recorded yet')+'</div>'+
-     '<div class="hbar">'+(top.length?top.map(x=>'<i style="flex:'+x[1]+';background:'+(CATS[x[0]]||CATS.Other)[0]+'"></i>').join(''):'<i style="flex:1;background:rgba(255,255,255,.25)"></i>')+'</div>'+
+     '<div class="hbar">'+(top.length?top.map(x=>'<i style="flex:'+x[1]+';background:'+barCol(x[0])+'"></i>').join(''):'<i style="flex:1;background:rgba(255,255,255,.25)"></i>')+'</div>'+
+     (top.length?'<div class="hleg">'+top.slice(0,4).map(x=>'<span><i style="background:'+barCol(x[0])+'"></i>'+esc(x[0])+'</span>').join('')+'</div>':'')+
      '<div class="hf hf3"><div><div class="k">Received</div><div class="fv amt">'+compact(st.inc)+'</div></div><div><div class="k">To cards, loans</div><div class="fv amt">'+compact(st.toDebt)+'</div></div><div><div class="k">Invested</div><div class="fv amt">'+compact(st.inv)+'</div></div></div></section>';
   /* things that need a tap */
   const unl=S.sources.filter(s=>(s.type==='card'||s.type==='loan')&&!s.linkId&&!s.noTrack);
   const fails=(S.settings.smsFail||[]);
-  if(unl.length)h+='<button class="banner" data-act="sources">'+IC.link+'<span><b>Link '+unl.length+' '+(unl.length===1?'card':'cards or loans')+'</b>'+esc(unl.map(s=>s.name).join(', '))+'. Linked cards add spends to the right bill.</span>'+IC.chevR+'</button>';
+  if(unl.length)h+='<button class="banner" data-act="sources">'+IC.link+'<span class="pv"><b>Link '+unl.length+' '+(unl.length===1?'card':'cards or loans')+'</b>'+esc(unl.map(s=>s.name).join(', '))+'. Linked cards add spends to the right bill.</span>'+IC.chevR+'</button>';
   if(fails.length)h+='<button class="banner warn" data-act="smsFails">'+IC.sms+'<span><b>'+fails.length+' message'+(fails.length>1?'s':'')+' couldn’t be read</b>Tap to add '+(fails.length>1?'them':'it')+' yourself.</span>'+IC.chevR+'</button>';
   /* categories */
   if(top.length){
@@ -1377,7 +1391,7 @@ function txRow(t){
   const sub=(t.cardPay?'Card bill':t.type==='refund'?'Refund':t.cat)+(acct?' · '+acct:'');
   return '<div class="sw tx" data-kind="txn" data-id="'+esc(t.id)+'" role="button" tabindex="0" aria-label="'+esc(name+', '+money(t.amt)+', '+sub+'. Swipe right to change category, left to delete')+'">'+
     '<div class="bgL">'+IC.dots+' Category</div><div class="bgR"><button data-act="delDue" data-kind="txn" data-id="'+esc(t.id)+'">Delete</button></div>'+
-    '<div class="swc">'+catIcon(t.cardPay?'Card payment':t.cat)+'<div class="mm"><div class="t">'+esc(name)+(t.isNew?' <span class="newtag">New</span>':'')+'</div><div class="s">'+esc(sub)+'</div></div>'+
+    '<div class="swc">'+catIcon(t.cardPay?'Card payment':t.cat)+'<div class="mm"><div class="t pv">'+esc(name)+(t.isNew?' <span class="newtag">New</span>':'')+'</div><div class="s pv">'+esc(sub)+'</div></div>'+
     '<div class="amt-r amt'+(inc?' pos':t.type==='transfer'?' xfer':'')+'">'+(inc?'+':out?'−':'')+money(t.amt).replace('−','')+'</div></div></div>';
 }
 function monthlyPlan(){
@@ -1444,7 +1458,7 @@ function learnCat(m,c){const k=merchKey(m);if(!k)return;S.settings.catRules=S.se
 function openCat(id){
   const t=S.txns.find(x=>x.id===id); if(!t)return;
   const list=t.type==='income'||t.cat==='Borrowed'?['Salary','Received']:t.type==='transfer'?['Card payment','Loan payment','Other']:t.type==='invest'?['Investments']:SPEND_CATS;
-  modal('<h3>Category</h3><p class="small muted" style="margin:0 0 8px">'+esc(t.merchant||'Transaction')+' · '+money(t.amt)+'</p><div class="catgrid">'+
+  modal('<h3>Category</h3><p class="small muted pv" style="margin:0 0 8px">'+esc(t.merchant||'Transaction')+' · '+money(t.amt)+'</p><div class="catgrid">'+
     list.map(c=>'<button class="catb'+(c===t.cat?' on':'')+'" data-pickcat="'+esc(c)+'">'+catIcon(c)+'<span>'+esc(c)+'</span></button>').join('')+'</div>'+
     (t.type==='income'||t.cat==='Borrowed'?'<button class="menu-item" data-bwmode="borrow">'+catIcon('Borrowed')+'Money I borrowed (I’ll pay it back)</button>':'<button class="menu-item" data-bwmode="repay">'+catIcon('Loan payment')+'Paying back money I borrowed</button>')+
     (t.type==='expense'?'<button class="menu-item" data-pickcat="__invest">'+catIcon('Investments')+'This was an investment</button><button class="menu-item" data-pickcat="__transfer">'+catIcon('Card payment')+'Moved between my own accounts</button>':''));
@@ -1494,7 +1508,7 @@ function openSources(){
     return '<option value="">'+(s.type==='bank'?'Savings (nothing to track)':'Not linked')+'</option>'+L.map(x=>'<option value="'+esc(x[0])+'"'+(s.linkId===x[0]?' selected':'')+'>'+esc(x[1])+'</option>').join('');
   };
   modal('<h3>Cards and accounts</h3><p class="small muted" style="margin:0">Link each card to its card in Loans. Its spends then build the next bill. Link your OD account to Salary OD so spends and deposits change what you owe.</p><form id="srcForm">'+
-    S.sources.map(s=>'<div class="srcrow"><div class="sn"><b>'+esc(s.name)+'</b><span>'+(s.type==='card'?'Credit card':s.type==='loan'?'Loan':'Bank account')+'</span></div><select aria-label="'+esc('Link '+s.name)+'" data-sl="'+esc(s.id)+'">'+opt(s)+'</select></div>').join('')+
+    S.sources.map(s=>'<div class="srcrow"><div class="sn"><b class="pv">'+esc(s.name)+'</b><span>'+(s.type==='card'?'Credit card':s.type==='loan'?'Loan':'Bank account')+'</span></div><select aria-label="'+esc('Link '+s.name)+'" data-sl="'+esc(s.id)+'">'+opt(s)+'</select></div>').join('')+
     '<div class="actions"><button type="button" class="btn" data-act="close">Cancel</button><button type="submit" class="btn primary">Save</button></div></form>');
   document.getElementById('srcForm').addEventListener('submit',e=>{
     e.preventDefault(); const before=JSON.stringify(S); let msgs=[];
@@ -1597,7 +1611,7 @@ function openBwPick(txId,mode){
   const t=S.txns.find(x=>x.id===txId); if(!t)return;
   const L=S.borrowings.filter(b=>mode==='borrow'||bwLeft(b)>0);
   modal('<h3>'+(mode==='borrow'?'Who lent you this?':'Who are you paying back?')+'</h3><p class="small muted" style="margin:0 0 6px">'+esc(t.merchant||'Transaction')+' · '+money(t.amt)+'</p>'+
-    L.map(b=>'<button class="menu-item" data-bw="'+esc(b.id)+'">'+catIcon('Borrowed')+'<span style="flex:1">'+esc(b.lender)+'</span><span class="small muted amt">'+money(bwLeft(b))+' left</span></button>').join('')+
+    L.map(b=>'<button class="menu-item" data-bw="'+esc(b.id)+'">'+catIcon('Borrowed')+'<span class="pv" style="flex:1">'+esc(b.lender)+'</span><span class="small muted amt">'+money(bwLeft(b))+' left</span></button>').join('')+
     (mode==='borrow'?'<form id="bwNew"><label class="field"><span>'+(L.length?'Or a new person':'Name')+'</span><input id="bw_n" value="'+esc(t.type==='income'&&!/@/.test(t.merchant||'')?t.merchant||'':'')+'" placeholder="Name" autocomplete="off"></label><div class="actions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>':
      (L.length?'':'<p class="empty">You have no money to pay back. Add it in Loans → + → Money I borrowed.</p>')+'<div class="actions"><button type="button" class="btn" data-act="close">Cancel</button></div>'));
   const go=(b)=>{
@@ -1619,6 +1633,40 @@ function openBwPick(txId,mode){
     if(!b){b={id:uid(),lender:n,amount:0,monthly:0,dueDate:'',interest:0,takenOn:t.date,note:''};S.borrowings.push(b)}
     go(b)});
 }
+
+/* ================= v4.4: privacy mode and safe confirmations ================= */
+const MASK_RE=/\d[\d,.:\/]*/g;
+function maskText(s){return String(s).replace(MASK_RE,'••')}
+function maskNames(s){
+  const N=[].concat(S.accounts.map(a=>a.name),S.goldLoans.map(g=>g.lender),S.borrowings.map(b=>b.lender),S.receivables.map(r=>r.borrower),S.sources.map(x=>x.name),S.goals.map(g=>g.name),S.insurance.map(i=>i.policy),S.property.map(p=>p.name),S.txns.map(t=>t.merchant),[S.loan&&S.loan.name])
+    .filter(x=>x&&String(x).length>1).map(String).sort((a,b)=>b.length-a.length);
+  let out=String(s); N.forEach(n=>{out=out.split(n).join('•••')}); return out;
+}
+function maskDom(root){
+  if(!root)return;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>{
+    if(!/\d/.test(n.nodeValue))return NodeFilter.FILTER_REJECT;
+    const p=n.parentElement; if(!p||p.closest('.nomask,script,style,option,textarea,select,input'))return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT}});
+  const L=[]; while(w.nextNode())L.push(w.currentNode);
+  L.forEach(n=>{n.nodeValue=maskText(n.nodeValue)});
+  root.querySelectorAll('[aria-label]').forEach(e=>{if(!e.closest('.nomask'))e.setAttribute('aria-label',maskText(e.getAttribute('aria-label')))});
+}
+/* destructive actions: type DELETE to go ahead */
+function confirmType(title,msg,btn,onOk){
+  modal('<h3>'+esc(title)+'</h3><p class="small" style="margin:0;color:var(--l2)">'+esc(msg)+'</p><form id="ctForm" class="nomask">'+
+    '<label class="field"><span>Type DELETE to confirm</span><input id="ct_v" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="DELETE"></label>'+
+    '<div class="actions"><button type="button" class="btn" data-act="close">Cancel</button><button type="submit" class="btn danger" id="ct_go" disabled>'+esc(btn)+'</button></div></form>');
+  const i=document.getElementById('ct_v'), g=document.getElementById('ct_go');
+  i.addEventListener('input',()=>{g.disabled=i.value!=='DELETE'});
+  setTimeout(()=>i.focus(),50);
+  document.getElementById('ctForm').addEventListener('submit',e=>{e.preventDefault();if(i.value!=='DELETE'){toast('Type DELETE in capital letters');return}closeModal();onOk()});
+}
+/* no pinch or double-tap zoom */
+['gesturestart','gesturechange','gestureend'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
+document.addEventListener('touchmove',e=>{if(e.touches&&e.touches.length>1)e.preventDefault()},{passive:false});
+let lastTouchEnd=0;
+document.addEventListener('touchend',e=>{const n=Date.now();if(n-lastTouchEnd<300&&!e.target.closest('input,textarea,select'))e.preventDefault();lastTouchEnd=n},{passive:false});
 
 /* ================= editors ================= */
 const SCH={
@@ -1647,6 +1695,7 @@ function closeModal(){document.getElementById('modalRoot').innerHTML=''}
 function modal(inner){
   const root=document.getElementById('modalRoot');
   root.innerHTML='<div class="backdrop" data-act="closebg"><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>'+inner+'</div></div>';
+  if(UI.hide)maskDom(root.querySelector('.sheet'));
   const f=root.querySelector('input,select'); if(f&&innerWidth>700)f.focus();
 }
 function fieldHTML(f,val){
@@ -1815,7 +1864,7 @@ let toastT;
 function toast(msg,actLabel,act){
   document.querySelectorAll('.toast').forEach(x=>x.remove());
   const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');
-  const s=document.createElement('span');s.textContent=msg;d.appendChild(s);
+  const s=document.createElement('span');s.textContent=UI.hide?maskText(maskNames(msg)):msg;d.appendChild(s);
   if(actLabel){const b=document.createElement('button');b.textContent=actLabel;b.onclick=()=>{d.remove();act()};d.appendChild(b)}
   document.body.appendChild(d);clearTimeout(toastT);toastT=setTimeout(()=>{d.remove();if(actLabel)UNDO=null},actLabel?7000:2600);
 }
